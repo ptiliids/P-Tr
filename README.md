@@ -5,8 +5,8 @@ It is written in Python (PySide6 + matplotlib) and exports publication-ready fig
 
 ![P-Tr main window](docs/screenshot.png)
 
-The name follows the geological-boundary naming of its companion tool K-Pg (Permian–Triassic, P–Tr):
-find coordinates with K-Pg, draw the range with P-Tr.
+Like its companion tool [K-Pg](https://github.com/ptiliids/K-Pg) (Cretaceous–Paleogene), the name follows a
+geological boundary (P–Tr, Permian–Triassic): find coordinates with K-Pg, draw the range with P-Tr.
 
 ## Download and run
 
@@ -66,9 +66,9 @@ find coordinates with K-Pg, draw the range with P-Tr.
 
 ## Related tool — K-Pg (Korea – Point georeferencer)
 
-K-Pg converts Korean addresses into coordinates via the Kakao Map API, and its output can be loaded
-directly into P-Tr. Because K-Pg relies on a personal API key, it is not publicly distributed.
-Researchers interested in using it may contact the author (ptiliids@gmail.com).
+[K-Pg](https://github.com/ptiliids/K-Pg) finds the coordinates (DMS/DD), elevation and English address of
+collecting localities in South Korea via the Kakao Map API, and its output can be loaded directly into P-Tr.
+It is Korean-only and runs with each user's own (free) Kakao API key.
 **P-Tr itself does not require K-Pg.**
 
 ## Files
@@ -121,8 +121,8 @@ P-Tr은 표본 좌표로 종 분포 지도를 그리는 데스크톱 프로그�
 - **주요 기능**: 종별 기호·범례(속 이름 줄이기·이탤릭 자동), 개체 수에 따른 점 크기(자동·면적 비례·제곱근·로그),
   반경 내 기록 묶기, 큰 지역 범위와 범위 저장, 원하는 나라의 행정구역 경계·강조, 축척 막대·방위 외곽선,
   화면 = 출력 배치, SVG·PDF·EPS·PNG·TIFF·HTML 내보내기.
-- **관련 도구 — K-Pg (Korea – Point georeferencer)**: 카카오맵 API로 한국 주소를 좌표로 바꾸는 프로그램으로,
-  결과를 P-Tr에 바로 불러올 수 있습니다. 개인 API 키를 사용하기 때문에 공개 배포하지 않으며, 사용을 원하시면
-  제작자(ptiliids@gmail.com)에게 문의해 주세요. P-Tr은 K-Pg 없이도 사용할 수 있습니다.
+- **관련 도구 — [K-Pg (Korea – Point georeferencer)](https://github.com/ptiliids/K-Pg)**: 카카오맵 API로 한국의
+  채집지 좌표(도분초·DD)·고도·영문 주소를 찾는 프로그램으로, 결과를 P-Tr에 바로 불러올 수 있습니다.
+  각자 무료로 발급받은 카카오 API 키로 씁니다. P-Tr은 K-Pg 없이도 사용할 수 있습니다.
 - **제작**: Taeyoung Jang이 기능·설계를 정하고 매 단계 직접 써 보며 검토했고, 코드는 Anthropic의 AI 모델
   **Claude Opus 5.5**와 대화하며 작성했습니다.
