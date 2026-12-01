@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "P-Tr · Points to Range"
+abstract: "Desktop program for drawing species distribution maps from specimen coordinates, with Natural Earth world maps at 1:110m, 1:50m and 1:10m."
+type: software
+authors:
+  - family-names: Jang
+    given-names: Taeyoung
+    email: ptiliids@gmail.com
+version: "1.0.0"
+date-released: "2026-12-01"
+license: MIT
+repository-code: "https://github.com/ptiliids/P-Tr"
+url: "https://github.com/ptiliids/P-Tr"
+keywords:
+  - distribution map
+  - biodiversity
+  - taxonomy
+  - georeferencing
+  - Natural Earth
