@@ -4,7 +4,7 @@ HELP_TEXT = """P-Tr · Points to Range 사용법
 
 1. 데이터 넣기
  · 표준 입력 양식: [파일 → 빈 입력 양식(엑셀) 저장]으로 양식을 받아 채웁니다.
-     Family | Genus | Species | Author | No. of specimens | label | Locality | Latitude | Longitude
+     Family | Genus | Subgenus | Species | Subspecies | Author | No. of specimens | label | Locality | Latitude | Longitude
    - 좌표는 행마다 Latitude·Longitude → label 순으로 값이 있는 칸을 씁니다.
    - No. of specimens가 비어 있으면 라벨 맨 앞(예: 2♂♂1♀)에서 개체 수를 읽고, 없으면 1입니다.
    - Locality가 비어 있으면 라벨에서 나라 이름(Korea:)부터 좌표 앞까지를 씁니다.
@@ -12,12 +12,14 @@ HELP_TEXT = """P-Tr · Points to Range 사용법
  · 양식과 다른 표도 불러올 수 있습니다. 이때는 열 지정 창에서 각 열이 어떤 항목인지 고릅니다
    (열 제목이 없으면 내용을 보고 추측).
  · [파일 → 엑셀로 내보내기]: 지금 기록을 같은 입력 양식으로 저장합니다. 엑셀에서 고친 뒤 다시 불러올 수 있습니다.
+ · [파일 → CSV로 내보내기]: 같은 열의 CSV(UTF-8)로 저장합니다. 이것도 다시 불러올 수 있습니다.
  · 인식하는 좌표 형식
      35°48'58.4"N 129°20'59.5"E   /   35°48.973'N 129°20.99'E   /   35.8162, 129.3499
      N35.8162 E129.3499   /   35 48 58.4 N 129 20 59.5 E   /   북위 35도 48분 동경 129도 20분
    라벨 문장 전체를 넣어도 그 안의 좌표를 찾아 읽습니다.
- · 이름은 과·속·종·명명자 칸으로 나뉩니다. 학명이 한 칸에 있으면 자동으로 나눠 읽습니다
-   (예: Exemplotrichis primus Auctor, 2026 → 속 / 종 / 명명자).
+ · 이름은 과·속·아속·종·아종·명명자 칸으로 나뉩니다. 학명이 한 칸에 있으면 자동으로 나눠 읽습니다
+   (예: Exemplotrichis (Fictella) primus secundus Auctor, 2026 → 속 / 아속 / 종 / 아종 / 명명자).
+   아속·아종 칸은 없어도 됩니다(예전 양식 그대로 읽힘). 아종이 다르면 기호도 따로 정합니다.
  · 표의 열 제목을 누르면 그 열 기준으로 정렬되고, 한 번 더 누르면 반대 순서가 됩니다.
  · 빨간 행 = 좌표를 읽지 못함, 노란 행 = 경고(예: 위도·경도 순서를 바꿔 읽음). 더블클릭해서 고칩니다.
 
@@ -27,12 +29,16 @@ HELP_TEXT = """P-Tr · Points to Range 사용법
  · 지도 위쪽 도구막대의 돋보기(확대)·손(이동)·집(처음 화면)을 사용합니다.
  · 점을 클릭하면 해당 기록이 표에서 선택되고, 표에서 행을 고르면 지도에 분홍 원으로 표시됩니다.
  · 아래 상태줄 오른쪽에 마우스 위치의 좌표가 나옵니다.
+ · 지도를 오른쪽 클릭하면 그 위치에 기록을 추가하거나(표에서 고른 종이 있으면 같은 종으로 미리 채우기) 좌표를 복사(DD · DMS · 엑셀 두 칸)할 수 있습니다.
 
 3. 종 기호
  · 종을 골라 기호·크기·색·범례 이름을 바꿉니다. 목록 순서가 범례 순서입니다.
- · 위쪽 "범례 이름 구성"에서 속·종·명명자 중 범례에 넣을 항목을 고릅니다 (속 이름 줄이기: E. primus).
+ · Ctrl·Shift+클릭(또는 Ctrl+A)으로 여러 종을 고르면 한 번에 편집합니다. 바꾼 항목만 고른 종 모두에 적용되고,
+   종마다 값이 다른 항목은 빈칸·회색·줄무늬로 보입니다. [▲ 위로]·[▼ 아래로]도 고른 종을 묶어서 옮깁니다.
+ · 위쪽 "범례 이름 구성"에서 속·아속·종·아종·명명자 중 범례에 넣을 항목을 고릅니다 (속 이름 줄이기: E. (F.) primus).
    한 종만 이름을 바꾸려면 "범례 이름"에 직접 입력하고, [자동]을 누르면 되돌아갑니다.
- · [이름순 (과·속·종)]으로 범례 순서를 정리할 수 있습니다.
+ · [이름순 (sp.는 아래로)]으로 범례 순서를 정리할 수 있습니다. sp.·cf.·aff. 등 미동정 이름은 따로 맨 아래에 모입니다.
+   데이터 표에서 속·종 열을 눌러 정렬할 때도 같습니다.
  · 이탤릭 "자동(학명만)"은 sp., cf., aff., 숫자, 저자명·연도는 정체로 둡니다.
 
 4. 지도 설정
@@ -54,10 +60,14 @@ HELP_TEXT = """P-Tr · Points to Range 사용법
    개체 수가 아주 많은 지점이 하나 끼어 있으면 로그나 제곱근을 쓰세요. 그림 설명에 쓴 스케일을 밝혀 두는 것이 좋습니다.
  · [같은 종의 가까운 기록을 하나로 묶기]를 켜면 반경(km) 안의 같은 종 기록이 기호 하나로 합쳐집니다.
    묶인 기호를 클릭하면 포함된 기록이 표에서 모두 선택됩니다.
+ · [다른 종도 한 원으로 묶기]를 켜면 반경(km) 안의 여러 종이 원 하나로 합쳐지고, 종마다 채우기 색으로 조각이 나뉩니다
+   (0 km = 좌표가 같을 때만). 점 크기 = 개체 수를 켜면 원 크기는 합친 개체 수, 조각은 개체 수 비율입니다.
+ · [큰 점을 아래로]: 종이 달라도 큰 점을 먼저 그려 작은 점이 가려지지 않게 합니다. 끄면 범례 순서대로 그립니다.
 
 5. 내보내기
  · 폭(cm)을 정하면 높이는 자동. [출력 미리보기]로 실제 배치를 확인한 뒤 저장합니다.
- · SVG/PDF/EPS는 벡터, PNG/TIFF는 지정한 dpi로 저장됩니다.
+ · 형식마다 버튼이 따로 있습니다. SVG/PDF/EPS는 벡터, PNG/TIFF/JPEG는 지정한 dpi로 저장됩니다.
+   해상도 아래에 PNG·TIFF·JPEG로 저장했을 때의 예상 픽셀 크기가 나옵니다 (폭 × dpi).
  · 프로젝트(.ptr)로 저장하면 데이터·기호·설정을 다시 열 수 있습니다.
  · 저장하지 않은 변경이 있으면 제목 앞에 *가 붙고, 닫거나 다른 프로젝트를 열 때 저장할지 묻습니다.
 """
@@ -120,7 +130,7 @@ HELP_TEXT_EN = """P-Tr · Points to Range — How to use
 
 1. Entering data
  · Standard input template: get it from [File → Save blank input template (Excel)] and fill it in.
-     Family | Genus | Species | Author | No. of specimens | label | Locality | Latitude | Longitude
+     Family | Genus | Subgenus | Species | Subspecies | Author | No. of specimens | label | Locality | Latitude | Longitude
    - Coordinates are taken row by row from Latitude/Longitude, or from the label if those are empty.
    - If No. of specimens is empty, the count is read from the start of the label (e.g. 2♂♂1♀); otherwise 1.
    - If Locality is empty, the part of the label from the country name (Korea:) up to the coordinates is used.
@@ -128,12 +138,15 @@ HELP_TEXT_EN = """P-Tr · Points to Range — How to use
  · Other tables can be loaded too: assign what each column contains in the column assignment window
    (if there is no header row, the program guesses from the contents).
  · [File → Export to Excel]: saves the current records in the same input template. Edit in Excel and load again.
+ · [File → Export to CSV]: the same columns as a CSV (UTF-8). It can also be loaded again.
  · Recognised coordinate formats
      35°48'58.4"N 129°20'59.5"E   /   35°48.973'N 129°20.99'E   /   35.8162, 129.3499
      N35.8162 E129.3499   /   35 48 58.4 N 129 20 59.5 E
    Coordinates are also found inside a whole label text.
- · Names are kept in Family / Genus / Species / Author columns. A full scientific name in one cell is split
-   automatically (e.g. Exemplotrichis primus Auctor, 2026 → genus / species / author).
+ · Names are kept in Family / Genus / Subgenus / Species / Subspecies / Author columns. A full scientific name in
+   one cell is split automatically (e.g. Exemplotrichis (Fictella) primus secundus Auctor, 2026 → genus / subgenus /
+   species / subspecies / author). Subgenus and Subspecies columns are optional (older templates still load).
+   Different subspecies get their own symbols.
  · Click a column header to sort by that column; click again to reverse the order.
  · Red row = coordinates could not be read, yellow row = warning (e.g. latitude/longitude swapped).
    Double-click a row to edit it.
@@ -145,12 +158,18 @@ HELP_TEXT_EN = """P-Tr · Points to Range — How to use
  · Use the toolbar above the map: magnifier (zoom), hand (pan), house (initial view).
  · Clicking a point selects its record in the table; selecting a row marks the point with a pink circle.
  · The coordinates under the mouse are shown at the bottom right.
+ · Right-click the map to add a record at that spot (pre-filled with the species selected in the table, if any) or to copy its coordinates (DD, DMS, two Excel cells).
 
 3. Species symbols
  · Select a species to change its symbol, size, colours and legend name. The list order is the legend order.
- · "Legend name parts" at the top: choose genus / species / author for the legend (abbreviate genus: E. primus).
+ · Select several species with Ctrl/Shift+click (or Ctrl+A) to edit them together. Only the items you change are
+   applied to all of them; items that differ between species are shown blank, grey or striped.
+   [▲ Up] / [▼ Down] move the whole selection.
+ · "Legend name parts" at the top: choose genus / subgenus / species / subspecies / author for the legend
+   (abbreviate genus: E. (F.) primus).
    To rename a single species, type its "Legend name"; [Auto] restores the automatic name.
- · [Sort by name (family·genus·species)] reorders the legend.
+ · [Sort by name (sp. last)] reorders the legend; sp., cf., aff. and other unidentified names form a separate
+   block at the bottom. Sorting the data table by the genus or species column works the same way.
  · Italic "Auto (scientific names)" keeps sp., cf., aff., numbers, authors and years upright.
 
 4. Map settings
@@ -174,10 +193,16 @@ HELP_TEXT_EN = """P-Tr · Points to Range — How to use
    and state the scale in the figure caption.
  · [Merge nearby records of the same species]: records of one species within the radius (km) become one symbol.
    Clicking a merged symbol selects all its records in the table.
+ · [Combine different species into one circle]: species within the radius (km) become one circle divided into
+   slices in each species' fill colour (0 km = identical coordinates only). With point size = specimens, the
+   circle size follows the combined count and the slices the share of specimens.
+ · [Larger points below]: larger points are drawn first, across species, so smaller ones stay visible.
+   When off, points are drawn in legend order.
 
 5. Export
  · Set the width (cm); the height follows automatically. Check with [Output preview] and then save.
- · SVG/PDF/EPS are vector formats; PNG/TIFF are saved at the chosen dpi.
+ · Each format has its own button. SVG/PDF/EPS are vector; PNG/TIFF/JPEG are saved at the chosen dpi.
+   The expected pixel size for PNG, TIFF and JPEG is shown under the resolution (width × dpi).
  · Save a project (.ptr) to keep data, symbols and settings together.
  · Unsaved changes are marked with * in the title; you are asked to save when closing or opening another project.
 """

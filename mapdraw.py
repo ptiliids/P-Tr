@@ -10,7 +10,7 @@ import numpy as np
 import nedata
 from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
-from matplotlib.patches import PathPatch, Rectangle, FancyArrow
+from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path
 from matplotlib.ticker import FixedLocator
 from matplotlib import patheffects
@@ -368,11 +368,17 @@ DEFAULT_SETTINGS = {
     'count_unit': 'specimens',
     'count_legend_title': '',
     'label_genus': True,
+    'label_subgenus': False,
+    'label_subspecies': True,
     'label_epithet': True,
     'label_author': False,
     'label_abbrev': False,
     'cluster': False,
     'cluster_km': 2.5,
+    'big_below': True,
+    'pie': False,
+    'pie_km': 1.0,
+    'pie_scale': 1.3,
     'frame_lw': 0.8,
 }
 
@@ -419,7 +425,9 @@ def legend_text(label, mode):
             italic = False  # 저자명 시작
         elif italic and core.replace('-', '').replace('.', '').isalpha() and all(ord(c) < 0x250 for c in core):
             it = True
-        if it:
+        if it and i == 1 and t.startswith('(') and t.endswith(')'):   # 아속: 괄호는 바로, 이름만 이탤릭
+            out.append('(' + '$\\mathit{' + _mt_escape(t[1:-1]) + '}$' + ')')
+        elif it:
             out.append('$\\mathit{' + _mt_escape(t) + '}$')
         else:
             out.append(t.replace('$', r'\$'))
@@ -676,6 +684,8 @@ def render(fig, md, records, styles, st, fit_figure=False, clip_margin=0.08,
     fig._ptr_count_scale = scale_mode if by_count else None
     stats = {'sites': sum(len(gr) for *_, gr in plan), 'n': sum(all_counts)}
 
+    # 범례 손잡이 + 그릴 점 목록
+    items = []
     for z, sp, s, groups in plan:
         face = 'none' if s.get('hollow') else s['fill']
         h = Line2D([], [], ls='none', marker=s['marker'], markersize=s['size'],
@@ -688,19 +698,57 @@ def render(fig, md, records, styles, st, fit_figure=False, clip_margin=0.08,
         if hk not in seen_handles:  # 같은 이름·같은 기호는 범례에 한 번만 (예: 속 이름만 표시할 때)
             seen_handles.add(hk)
             handles.append((h, text, fst))
-        if by_count:  # 큰 점을 먼저 그려서 작은 점이 위에 보이게
-            groups = sorted(groups, key=gcount, reverse=True)
-            sizes = [bubble_d(gcount(g)) ** 2 for g in groups]
+        for g in groups:
+            c = gcount(g)
+            items.append({'kind': 'pt', 'sp': sp, 's': s, 'z': z, 'group': g, 'cnt': c,
+                          'lon': float(np.mean([records[i].lon for i in g])),
+                          'lat': float(np.mean([records[i].lat for i in g])),
+                          'd': bubble_d(c) if by_count else float(s['size'])})
+    if st.get('pie') and len({it['sp'] for it in items}) > 1:
+        items = _make_pies(items, float(st.get('pie_km', 1.0)), bubble_d if by_count else None,
+                           float(st.get('pie_scale', 1.3)))
+    if st.get('big_below', True):
+        # 큰 점을 먼저(아래에) 그려서 작은 점이 가려지지 않게 — 종이 달라도 적용
+        items.sort(key=lambda it: (-round(it['d'], 3), it['z']))
+    else:
+        # 범례 순서대로, 같은 종 안에서는 큰 점 먼저. 여러 종 원(파이)은 맨 위
+        items.sort(key=lambda it: (it['kind'] == 'pie', it['z'], -it['d']))
+
+    k = 0
+    n = len(items)
+    i = 0
+    while i < n:
+        it = items[i]
+        zz = 10 + min(k, 90000) * 1e-4
+        if it['kind'] == 'pt':
+            j = i
+            while j < n and items[j]['kind'] == 'pt' and items[j]['sp'] == it['sp']:
+                j += 1
+            chunk = items[i:j]
+            s = it['s']
+            face = 'none' if s.get('hollow') else s['fill']
+            x, y = proj.fwd([c['lon'] for c in chunk], [c['lat'] for c in chunk])
+            sc = ax.scatter(x, y, s=[c['d'] ** 2 for c in chunk], marker=s['marker'], facecolors=face,
+                            edgecolors=s['edge'], linewidths=s.get('edge_lw', 0.6), alpha=alpha,
+                            zorder=zz, clip_on=True, picker=True)
+            sc.set_pickradius(4)
+            artists[sc] = [c['group'] for c in chunk]
+            i = j
         else:
-            sizes = s['size'] ** 2
-        lons = [float(np.mean([records[i].lon for i in g])) for g in groups]
-        lats = [float(np.mean([records[i].lat for i in g])) for g in groups]
-        x, y = proj.fwd(lons, lats)
-        sc = ax.scatter(x, y, s=sizes, marker=s['marker'], facecolors=face,
-                        edgecolors=s['edge'], linewidths=s.get('edge_lw', 0.6), alpha=alpha,
-                        zorder=10 + z * 0.01, clip_on=True, picker=True)
-        sc.set_pickradius(4)
-        artists[sc] = groups
+            x, y = proj.fwd(it['lon'], it['lat'])
+            start = 90.0
+            for s, frac in it['slices']:
+                a1 = start
+                a0 = start - frac * 360.0
+                face = '#ffffff' if s.get('hollow') else s['fill']
+                sc = ax.scatter([float(x)], [float(y)], s=[it['d'] ** 2], marker=_wedge_marker(a0, a1),
+                                facecolors=face, edgecolors=s['edge'], linewidths=s.get('edge_lw', 0.6),
+                                alpha=alpha, zorder=zz, clip_on=True, picker=True)
+                sc.set_pickradius(4)
+                artists[sc] = [it['group']]
+                start = a0
+            i += 1
+        k += 1
 
     if highlight is not None:
         r = records[highlight]
@@ -791,6 +839,63 @@ def cluster_points(pts, km):
         groups.append([int(ids[m]) for m in members])
         left[members] = False
     return groups
+
+
+def _wedge_marker(a0, a1):
+    """원 조각 모양 기호 (각도: 도, x축에서 반시계). 크기가 원과 같도록 (1, 0) 점을 함께 넣는다."""
+    from matplotlib.path import Path
+    if a1 - a0 >= 359.999:
+        th = np.radians(np.linspace(0, 360, 73))
+        verts = list(zip(np.cos(th), np.sin(th)))
+        codes = [Path.MOVETO] + [Path.LINETO] * (len(verts) - 2) + [Path.CLOSEPOLY]
+    else:
+        nseg = max(2, int(abs(a1 - a0) / 5) + 1)
+        th = np.radians(np.linspace(a0, a1, nseg))
+        verts = [(0.0, 0.0)] + list(zip(np.cos(th), np.sin(th))) + [(0.0, 0.0)]
+        codes = [Path.MOVETO] + [Path.LINETO] * (len(verts) - 2) + [Path.CLOSEPOLY]
+    verts += [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]   # 크기 기준점 (그려지지 않음)
+    codes += [Path.MOVETO] * 4
+    return Path(verts, codes)
+
+
+def _make_pies(items, km, size_fn, scale):
+    """반경 km 안에 여러 종의 점이 있으면 원 하나(종별 조각)로 합친다.
+    size_fn이 있으면(점 크기 = 개체 수) 원 크기는 합친 개체 수, 조각은 개체 수 비율.
+    없으면 원 크기는 가장 큰 기호 × scale, 조각은 종마다 같은 크기."""
+    if not items:
+        return items
+    pts = [(n, it['lat'], it['lon']) for n, it in enumerate(items)]
+    if km > 0:
+        clusters = cluster_points(pts, km)
+    else:
+        by = {}
+        for n, la, lo in pts:
+            by.setdefault((round(la, 5), round(lo, 5)), []).append(n)
+        clusters = list(by.values())
+    out = []
+    for cl in clusters:
+        members = [items[n] for n in cl]
+        sps = {}
+        for it in members:
+            sps.setdefault(it['sp'], []).append(it)
+        if len(sps) < 2:
+            out += members
+            continue
+        order = sorted(sps.items(), key=lambda kv: kv[1][0]['z'])
+        cnts = [sum(it['cnt'] for it in its) for _, its in order]
+        total = sum(cnts)
+        if size_fn is not None:
+            fracs = [c / total for c in cnts]
+            d = size_fn(total)
+        else:
+            fracs = [1.0 / len(order)] * len(order)
+            d = max(float(its[0]['s']['size']) for _, its in order) * scale
+        group = [r for it in members for r in it['group']]
+        out.append({'kind': 'pie', 'z': min(it['z'] for it in members), 'd': d, 'cnt': total,
+                    'lon': float(np.mean([it['lon'] for it in members])),
+                    'lat': float(np.mean([it['lat'] for it in members])),
+                    'group': group, 'slices': [(its[0]['s'], f) for (_, its), f in zip(order, fracs)]})
+    return out
 
 
 def _stack_below(fig, ax, leg, loc):

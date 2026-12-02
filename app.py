@@ -21,17 +21,17 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib import font_manager
 
 from PySide6.QtCore import Qt, QTimer, QUrl, QItemSelectionModel, QSettings
-from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog,
     QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
+    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
     QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
     QVBoxLayout, QWidget,
 )
 
 import mapdraw
-from mapdraw import MapData, PRESETS, MARKERS, MARKER_NAME, MARKER_CODE, BW_SET, PALETTE, CYCLE_MARKERS
+from mapdraw import MapData, PRESETS, MARKERS, MARKER_NAME, BW_SET, PALETTE
 import records as R
 from coords import to_dms
 from texts import HELP_TEXT, HELP_TEXT_EN, html_template
@@ -47,11 +47,23 @@ PROJECT_EXT = '.ptr'
 # 오른쪽 아래에 표시할 제작자 정보 (빈칸이면 표시 안 함)
 CREATOR_NAME = 'Taeyoung Jang'          # 이름 / 소속
 CREATOR_EMAIL = 'ptiliids@gmail.com'    # 이메일 (빈칸이면 생략)
-APP_VERSION = '1.0.0 (1.XII.2026)'
+APP_VERSION = '1.1.0 (2.XII.2026)'
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 # 우하단 버전을 누르면 열리는 패치노트 (새 버전은 맨 위에 추가)
 PATCH_NOTES = [
+    ('1.1.0', '2.XII.2026', [
+        '아속·아종 칸 추가: 입력 양식·표·기록 수정·열 지정·범례 이름 구성(아속·아종 표시 선택). 학명을 한 칸에 '
+        '붙여넣어도 속·아속·종·아종·명명자로 나눔. 1.0 양식·프로젝트도 그대로 열림',
+        '이름순 정렬에서 sp.·cf.·aff. 등 미동정 이름은 따로 아래쪽에 정렬',
+        '큰 점을 아래로: 종이 달라도 큰 점을 먼저 그려 작은 점이 가려지지 않게 (범례 순서와 따로)',
+        '다른 종도 한 원으로 묶기: 반경 안의 여러 종을 종별 색 조각으로 나눈 원 하나로 표시',
+        '지도 우클릭 메뉴: 그 위치에 기록 추가(선택한 종 이름 미리 채우기 가능), 좌표 복사(DD·DMS·엑셀 두 칸)',
+        'CSV로 내보내기 (입력 양식 형식, 다시 불러오기 가능)',
+        '종 기호 일괄 편집: 종 목록에서 여러 종을 골라 기호·크기·색·테두리·이탤릭·표시를 한 번에 바꿈 (바꾼 항목만 적용). 위/아래 이동도 묶어서',
+        '내보내기 탭 정리: 그림 형식별 버튼(SVG·PDF·EPS·PNG·TIFF·JPEG)과 데이터 내보내기 버튼을 3개씩 배치. 래스터 저장 시 예상 픽셀 크기 표시',
+        '버그픽스: 언어 메뉴에서 두 언어가 함께 체크되던 문제',
+    ]),
     ('1.0.0', '1.XII.2026', [
         '1.0.0 릴리즈',
     ]),
@@ -68,7 +80,8 @@ def patch_notes_html():
     return ''.join(out)
 ITALIC_MODES = ['자동(학명만)', '전체', '정체']
 DATA_COLS = [  # (키, 제목, 폭)
-    ('family', '과', 80), ('genus', '속', 100), ('epithet', '종', 100), ('author', '명명자', 120),
+    ('family', '과', 80), ('genus', '속', 100), ('subgenus', '아속', 80), ('epithet', '종', 100),
+    ('subspecies', '아종', 80), ('author', '명명자', 120),
     ('count', '개체 수', 76),
     ('raw', '좌표(원문)', 160), ('dd', '위도, 경도 (DD)', 135), ('loc', '채집지', 160), ('st', '상태', 80),
 ]
@@ -153,8 +166,16 @@ class ColorButton(QPushButton):
         self.clicked.connect(self.choose)
         self.set_color(color, notify=False)
 
+    def set_mixed(self):
+        """여러 종을 골랐는데 색이 서로 다를 때: 줄무늬 견본."""
+        self.setStyleSheet('QPushButton{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #ffffff,'
+                           'stop:0.45 #ffffff,stop:0.46 #9a9a9a,stop:0.54 #9a9a9a,stop:0.55 #ffffff,stop:1 #ffffff);'
+                           'border:1px dashed #777; border-radius:6px}')
+        self.setToolTip(tr('선택한 종마다 색이 다릅니다. 고르면 모두 같은 색이 됩니다.'))
+
     def set_color(self, c, notify=True):
         self.color = c
+        self.setToolTip('')
         self.setStyleSheet(f'QPushButton{{background:{c}; border:1px solid #9a9a9a; border-radius:6px}}'
                            f'QPushButton:hover{{border:1px solid #444}}')
         if notify and self.on_change:
@@ -367,6 +388,7 @@ class MainWindow(QMainWindow):
         self.artists = {}
         self._hl = None
         self._sel_species = None
+        self._sel_list = []
         self._loading = False
         self.binds = {}
         self.ext_hist, self.ext_pos, self._nav_applying = [], -1, False
@@ -399,6 +421,7 @@ class MainWindow(QMainWindow):
         act(f, tr('붙여넣기로 입력…'), self.paste_dialog)
         act(f, tr('빈 입력 양식(엑셀) 저장…'), self.save_blank_template)
         act(f, tr('엑셀로 내보내기 (입력 양식 형식)…'), self.export_excel, 'Ctrl+E')
+        act(f, tr('CSV로 내보내기 (입력 양식 형식)…'), self.export_template_csv)
         f.addSeparator()
         act(f, tr('프로젝트 열기…'), self.open_project)
         act(f, tr('프로젝트 저장'), self.save_project, 'Ctrl+S')
@@ -411,11 +434,14 @@ class MainWindow(QMainWindow):
         h = mb.addMenu(tr('도움말'))
         act(h, tr('사용법'), self.show_help)
         lm = h.addMenu('언어 / Language')
+        grp = QActionGroup(self)   # 하나만 선택되도록
+        grp.setExclusive(True)
         for code, name in (('ko', '한국어'), ('en', 'English')):
             a = QAction(name, self)
             a.setCheckable(True)
             a.setChecked(i18n.LANG == code)
             a.triggered.connect(lambda _=False, c=code: self.change_language(c))
+            grp.addAction(a)
             lm.addAction(a)
         act(h, tr('패치노트'), self.show_patch_notes)
         act(h, tr('정보'), lambda: QMessageBox.information(
@@ -500,6 +526,9 @@ class MainWindow(QMainWindow):
             sb.addPermanentWidget(credit)
         self.canvas.mpl_connect('pick_event', self.on_pick)
         self.canvas.mpl_connect('motion_notify_event', self.on_motion)
+        self.canvas.mpl_connect('button_press_event', self.on_map_press)
+        self.canvas.mpl_connect('button_release_event', self.on_map_release)
+        self._rpress = None
 
     def on_credit_link(self, href):
         if href == 'patchnotes':
@@ -581,8 +610,8 @@ class MainWindow(QMainWindow):
                 bg = QColor('#ffd6d6')
             elif r.status:
                 bg = QColor('#fff3c4')
-            vals = {'family': r.family, 'genus': r.genus, 'epithet': r.epithet, 'author': r.author,
-                    'count': str(r.count), 'raw': r.coord_text, 'dd': r.dd(), 'loc': r.locality, 'st': st}
+            vals = {'family': r.family, 'genus': r.genus, 'subgenus': r.subgenus, 'epithet': r.epithet,
+                    'subspecies': r.subspecies, 'author': r.author, 'count': str(r.count), 'raw': r.coord_text, 'dd': r.dd(), 'loc': r.locality, 'st': st}
             for c, (key, _, _) in enumerate(DATA_COLS):
                 v = vals[key]
                 it = QTableWidgetItem(v)
@@ -590,7 +619,7 @@ class MainWindow(QMainWindow):
                     it.setBackground(QBrush(bg))
                 if not r.include:
                     it.setForeground(QBrush(QColor('#999999')))
-                elif key in ('genus', 'epithet'):
+                elif key in ('genus', 'subgenus', 'epithet', 'subspecies'):
                     f = it.font()
                     f.setItalic(True)
                     it.setFont(f)
@@ -600,6 +629,9 @@ class MainWindow(QMainWindow):
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 t.setItem(i, c, it)
         t.blockSignals(False)
+        for c, (key, _, _) in enumerate(DATA_COLS):   # 아속·아종은 값이 있을 때만 보이기
+            if key in ('subgenus', 'subspecies'):
+                t.setColumnHidden(c, not any(getattr(r, key) for r in self.records))
         n_err = sum(1 for r in self.records if r.lat is None)
         n_sp = len({r.species for r in self.records})
         self.summary.setText(tr('기록 {n}건 · 종 {sp} · 좌표 오류 {err}건 · 제외 {ex}건', n=len(self.records),
@@ -610,26 +642,34 @@ class MainWindow(QMainWindow):
         prev, asc = self._sort
         asc = not asc if prev == key else True
         self._sort = (key, asc)
+        name_cols = ('family', 'genus', 'subgenus', 'epithet', 'subspecies')
+
+        def names(r):
+            return (natural_key(r.family), natural_key(r.genus), natural_key(r.epithet), natural_key(r.subspecies))
 
         def k(r):
+            """(묶음, 정렬 키) — 묶음 0: 일반, 1: 미동정(sp. 등, 이름순일 때), 2: 빈 칸. 내림차순도 묶음 순서는 그대로"""
             if key == 'dd':
-                return (r.lat is None, r.lat or 0, r.lon or 0)
+                return (0 if r.lat is not None else 2, (r.lat or 0, r.lon or 0))
             if key == 'count':
-                return (False, r.count, natural_key(r.genus), natural_key(r.epithet))
+                return (0, (r.count,) + names(r))
             if key == 'st':
-                return (not r.is_error, not r.status, r.include is False, r.status)
-            base = {'family': r.family, 'genus': r.genus, 'epithet': r.epithet, 'author': r.author,
-                    'raw': r.coord_text, 'loc': r.locality}[key]
-            # 같은 값이면 과·속·종 순으로
-            return (base == '', natural_key(base), natural_key(r.family), natural_key(r.genus),
-                    natural_key(r.epithet))
-        empties_last = sorted(self.records, key=k)
-        if not asc:
-            # 빈 칸은 내림차순에서도 맨 아래로
-            filled = [r for r in empties_last if k(r)[0] is False]
-            blank = [r for r in empties_last if k(r)[0] is not False]
-            empties_last = filled[::-1] + blank
-        self.records = empties_last
+                return (0, (not r.is_error, not r.status, r.include is False, r.status))
+            base = {'family': r.family, 'genus': r.genus, 'subgenus': r.subgenus, 'epithet': r.epithet,
+                    'subspecies': r.subspecies, 'author': r.author, 'raw': r.coord_text, 'loc': r.locality}[key]
+            if base == '' and key not in ('genus', 'epithet'):
+                grp = 2
+            elif key in name_cols and R.is_open_name(r.epithet):
+                return (1, names(r)[1:])   # sp. · cf. · aff. 등은 따로 아래쪽에 (속·종 순)
+            else:
+                grp = 0
+            # 같은 값이면 과·속·종·아종 순으로
+            return (grp, (natural_key(base),) + names(r))
+        out = []
+        for grp in (0, 1, 2):
+            part = sorted((r for r in self.records if k(r)[0] == grp), key=lambda r: k(r)[1], reverse=not asc)
+            out += part
+        self.records = out
         hh = self.table.horizontalHeader()
         hh.setSortIndicatorShown(True)
         hh.setSortIndicator(col, Qt.AscendingOrder if asc else Qt.DescendingOrder)
@@ -667,7 +707,7 @@ class MainWindow(QMainWindow):
         t = QTableWidget(0, 4)
         t.setHorizontalHeaderLabels([tr('기호'), tr('종 (범례 이름)'), tr('점'), tr('표시')])
         t.setSelectionBehavior(QAbstractItemView.SelectRows)
-        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setSelectionMode(QAbstractItemView.ExtendedSelection)   # Ctrl·Shift로 여러 종
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         t.verticalHeader().setVisible(False)
         t.verticalHeader().setDefaultSectionSize(26)
@@ -679,7 +719,8 @@ class MainWindow(QMainWindow):
         self.sp_table = t
         lab = QGroupBox(tr('범례 이름 구성 (모든 종)'))
         ll = QHBoxLayout(lab)
-        for key, txt in (('label_genus', '속'), ('label_epithet', '종'), ('label_author', '명명자'),
+        for key, txt in (('label_genus', '속'), ('label_subgenus', '아속'), ('label_epithet', '종'),
+                         ('label_subspecies', '아종'), ('label_author', '명명자'),
                          ('label_abbrev', '속 이름 줄이기 (A.)')):
             ll.addWidget(self.bind(key, QCheckBox(tr(txt))))
         ll.addStretch(1)
@@ -687,7 +728,7 @@ class MainWindow(QMainWindow):
         top.addWidget(t, 1)
         bb = QVBoxLayout()
         for txt, fn in (('▲ 위로', lambda: self.move_species(-1)), ('▼ 아래로', lambda: self.move_species(1)),
-                        ('이름순 (과·속·종)', self.sort_species), (None, None), ('흑백 기호 세트', lambda: self.apply_set('bw')),
+                        ('이름순 (sp.는 아래로)', self.sort_species), (None, None), ('흑백 기호 세트', lambda: self.apply_set('bw')),
                         ('컬러 기호 세트', lambda: self.apply_set('color')), ('모두 같은 크기', self.same_size)):
             if txt is None:
                 bb.addSpacing(10)
@@ -708,9 +749,9 @@ class MainWindow(QMainWindow):
         self.e_marker = ComboBox()
         add_values(self.e_marker, MARKERS)
         self.e_size = dspin(1, 20, 0.5, 1)
-        self.e_fill = ColorButton('#000000', lambda c: self.style_changed())
+        self.e_fill = ColorButton('#000000', lambda c: self.style_changed('fill'))
         self.e_hollow = QCheckBox(tr('속 빈 기호(투명)'))
-        self.e_edge = ColorButton('#000000', lambda c: self.style_changed())
+        self.e_edge = ColorButton('#000000', lambda c: self.style_changed('edge'))
         self.e_edge_lw = dspin(0, 3, 0.1, 1)
         self.e_visible = QCheckBox(tr('지도에 표시'))
         self.e_label.setPlaceholderText(tr('비워 두면 위의 "범례 이름 구성"을 따릅니다'))
@@ -745,18 +786,23 @@ class MainWindow(QMainWindow):
         pal.addStretch(1)
         form.addLayout(pal, 6, 0, 1, 4)
         form.setColumnStretch(1, 1)
-        self.e_label.textEdited.connect(lambda *_: self.style_changed())
-        self.e_italic.currentIndexChanged.connect(lambda *_: self.style_changed())
-        self.e_marker.currentIndexChanged.connect(lambda *_: self.style_changed())
-        self.e_size.valueChanged.connect(lambda *_: self.style_changed())
-        self.e_hollow.toggled.connect(lambda *_: self.style_changed())
-        self.e_edge_lw.valueChanged.connect(lambda *_: self.style_changed())
-        self.e_visible.toggled.connect(lambda *_: self.style_changed())
+        self.e_label.textEdited.connect(lambda *_: self.style_changed('label'))
+        self.e_italic.currentIndexChanged.connect(lambda *_: self.style_changed('italic'))
+        self.e_marker.currentIndexChanged.connect(lambda *_: self.style_changed('marker'))
+        self.e_size.valueChanged.connect(lambda *_: self.style_changed('size'))
+        self.e_hollow.stateChanged.connect(lambda *_: self.style_changed('hollow'))
+        self.e_edge_lw.valueChanged.connect(lambda *_: self.style_changed('edge_lw'))
+        self.e_visible.stateChanged.connect(lambda *_: self.style_changed('visible'))
+        for cbx in (self.e_hollow, self.e_visible):     # '섞임' 표시에서 누르면 켜짐/꺼짐 두 상태로만
+            cbx.clicked.connect(lambda *_, b=cbx: b.setTristate(False))
         g.setEnabled(False)
         self.sp_editor = g
+        self.sp_editor_title = tr('선택한 종의 기호')
         lay.addWidget(g)
         lay.addWidget(hint(tr('목록 순서 = 범례 순서. 아래쪽 종이 지도에서 위에 그려집니다. '
                            '빠른 색: 클릭 = 채움, 오른쪽 클릭 = 테두리')))
+        lay.addWidget(hint(tr('Ctrl·Shift+클릭(또는 Ctrl+A)으로 여러 종을 고르면 바꾼 항목만 고른 종 모두에 적용됩니다. '
+                           '종마다 값이 다른 항목은 빈칸·회색·줄무늬로 보입니다.')))
         return w
 
     def sync_styles(self):
@@ -777,29 +823,36 @@ class MainWindow(QMainWindow):
         self.apply_label_parts()
 
     def species_names(self):
-        """종 키 -> (과, 속, 종, 명명자). 명명자는 처음 나오는 값."""
+        """종 키 -> {family, genus, subgenus, epithet, subspecies, author}. 빈 칸은 처음 나오는 값으로 채움."""
         out = {}
         for r in self.records:
-            f, g, e, a = out.get(r.species, ('', '', '', ''))
-            out[r.species] = (f or r.family, g or r.genus, e or r.epithet, a or r.author)
+            d = out.setdefault(r.species, dict.fromkeys(
+                ('family', 'genus', 'subgenus', 'epithet', 'subspecies', 'author'), ''))
+            for f in d:
+                if not d[f]:
+                    d[f] = getattr(r, f) or ''
         return out
 
     def apply_label_parts(self):
-        """범례 이름 구성(속·종·명명자) 설정을 각 종 스타일의 sci/author_label에 반영."""
+        """범례 이름 구성(속·아속·종·아종·명명자) 설정을 각 종 스타일의 sci/author_label에 반영."""
         names = self.species_names()
         st = self.st
+        empty = dict.fromkeys(('family', 'genus', 'subgenus', 'epithet', 'subspecies', 'author'), '')
         for sp, s in self.styles.items():
-            fam, genus, ep, author = names.get(sp, ('', '', '', ''))
-            g = genus
-            if st.get('label_abbrev') and g and st.get('label_epithet') and ep:
-                g = g[0] + '.'
+            n = names.get(sp, empty)
+            g, sg, ep = n['genus'], n['subgenus'], n['epithet']
+            abbrev = st.get('label_abbrev') and g and st.get('label_epithet') and ep
             parts = []
             if st.get('label_genus', True) and g:
-                parts.append(g)
+                parts.append(g[0] + '.' if abbrev else g)
+            if st.get('label_subgenus') and sg:
+                parts.append(f'({sg[0]}.)' if abbrev else f'({sg})')
             if st.get('label_epithet', True) and ep:
                 parts.append(ep)
+            if st.get('label_subspecies', True) and n['subspecies'] and st.get('label_epithet', True):
+                parts.append(n['subspecies'])
             s['sci'] = ' '.join(parts)
-            s['author_label'] = author if st.get('label_author') else ''
+            s['author_label'] = n['author'] if st.get('label_author') else ''
             if not s['sci'] and not s['author_label']:
                 s['sci'] = sp
 
@@ -810,21 +863,26 @@ class MainWindow(QMainWindow):
         return f"{s.get('sci', sp)} {s.get('author_label', '')}".strip() or sp
 
     def sort_species(self):
+        """이름순(과·속·종·아종). sp.·cf.·aff. 등 미동정 이름은 따로 맨 아래에 같은 순서로."""
         names = self.species_names()
+        empty = dict.fromkeys(('family', 'genus', 'subgenus', 'epithet', 'subspecies', 'author'), '')
+
         def k(sp):
-            fam, gen, ep, _ = names.get(sp, ('',) * 4)
-            return (fam == '', natural_key(fam), gen == '', natural_key(gen), natural_key(ep))
+            n = names.get(sp, empty)
+            return (R.is_open_name(n['epithet']), n['family'] == '', natural_key(n['family']), n['genus'] == '',
+                    natural_key(n['genus']), natural_key(n['epithet']), natural_key(n['subspecies']))
         order = sorted(self.styles, key=k)
-        for k, sp in enumerate(order):
-            self.styles[sp]['order'] = k
+        for i, sp in enumerate(order):
+            self.styles[sp]['order'] = i
         self.refresh_species()
         self.schedule_redraw()
 
     def reset_label(self):
-        if self._sel_species in self.styles:
-            s = self.styles[self._sel_species]
-            s['custom_label'] = False
-            s['label'] = ''
+        sel = [sp for sp in self.selected_species() if sp in self.styles]
+        if sel:
+            for sp in sel:
+                self.styles[sp]['custom_label'] = False
+                self.styles[sp]['label'] = ''
             self.on_sp_select()
             self.refresh_species()
             self.schedule_redraw()
@@ -834,6 +892,7 @@ class MainWindow(QMainWindow):
 
     def refresh_species(self):
         sel = self._sel_species
+        sel_all = [sp for sp in (self._sel_list or ([sel] if sel else []))]
         cnt = {}
         for r in self.records:
             if r.lat is not None and r.include:
@@ -857,43 +916,120 @@ class MainWindow(QMainWindow):
                 if c == 0 and not (s.get('hollow') or s['fill'].lower() in ('#ffffff', 'white')):
                     it.setForeground(QBrush(QColor(s['fill'])))
                 t.setItem(i, c, it)
-        if sel in order:
-            t.selectRow(order.index(sel))
+        sel_all = [sp for sp in sel_all if sp in order]
+        if sel_all:
+            sm = t.selectionModel()
+            sm.clearSelection()
+            sm.setCurrentIndex(t.model().index(order.index(sel_all[0]), 1), QItemSelectionModel.NoUpdate)
+            for sp in sel_all:
+                sm.select(t.model().index(order.index(sp), 0),
+                          QItemSelectionModel.Select | QItemSelectionModel.Rows)
         t.blockSignals(False)
+        self._sel_list = sel_all
         if sel not in order:
-            self._sel_species = None
-            self.sp_editor.setEnabled(False)
+            self._sel_species = sel_all[0] if sel_all else None
+            if not sel_all:
+                self.sp_editor.setEnabled(False)
+
+    def selected_species(self):
+        """종 표에서 고른 종들 (목록 순서)."""
+        t = self.sp_table
+        rows = sorted({i.row() for i in t.selectionModel().selectedRows()})
+        out = []
+        for r in rows:
+            it = t.item(r, 0)
+            if it is not None and it.data(Qt.UserRole) in self.styles:
+                out.append(it.data(Qt.UserRole))
+        return out
 
     def on_sp_select(self):
-        rows = self.sp_table.selectionModel().selectedRows()
-        if not rows:
+        sel = self.selected_species()
+        if not sel:
+            self._sel_list = []
+            self._sel_species = None
+            self.sp_editor.setEnabled(False)
             return
-        sp = self.sp_table.item(rows[0].row(), 0).data(Qt.UserRole)
-        self._sel_species = sp
-        s = self.styles[sp]
+        self._sel_list = sel
+        self._sel_species = sel[0]
+        ss = [self.styles[sp] for sp in sel]
+        s = ss[0]
+        multi = len(sel) > 1
+
+        def same(key, default=None):
+            v = ss[0].get(key, default)
+            return all(x.get(key, default) == v for x in ss[1:])
         self._loading = True
-        self.e_label.setText(s.get('label', '') if s.get('custom_label') else '')
-        self.e_label.setPlaceholderText(self.display_label(sp, dict(s, custom_label=False)))
-        cb_set(self.e_italic, s.get('italic', ITALIC_MODES[0]))
-        cb_set(self.e_marker, s['marker'])
-        self.e_size.setValue(s['size'])
-        self.e_hollow.setChecked(s.get('hollow', False))
-        self.e_edge_lw.setValue(s.get('edge_lw', 0.6))
-        self.e_visible.setChecked(s.get('visible', True))
-        self.e_fill.set_color(s['fill'], notify=False)
-        self.e_edge.set_color(s['edge'], notify=False)
+        # 범례 이름은 한 종씩만 고친다
+        self.e_label.setEnabled(not multi)
+        if multi:
+            self.e_label.setText('')
+            self.e_label.setPlaceholderText(tr('여러 종 선택 — 범례 이름은 한 종씩 고칩니다 ([자동]은 모두 되돌림)'))
+        else:
+            self.e_label.setText(s.get('label', '') if s.get('custom_label') else '')
+            self.e_label.setPlaceholderText(self.display_label(sel[0], dict(s, custom_label=False)))
+        for cb, key, default in ((self.e_italic, 'italic', ITALIC_MODES[0]), (self.e_marker, 'marker', 'o')):
+            if same(key, default):
+                cb_set(cb, s.get(key, default))
+            else:
+                cb.setCurrentIndex(-1)
+        for sb, key, default in ((self.e_size, 'size', 5.0), (self.e_edge_lw, 'edge_lw', 0.6)):
+            sb.setValue(s.get(key, default))
+            sb.setStyleSheet('' if same(key, default) else 'color:#9a9a9a; font-style:italic')
+        for cbx, key, default in ((self.e_hollow, 'hollow', False), (self.e_visible, 'visible', True)):
+            if same(key, default):
+                cbx.setTristate(False)
+                cbx.setChecked(bool(s.get(key, default)))
+            else:
+                cbx.setTristate(True)
+                cbx.setCheckState(Qt.PartiallyChecked)
+        for btn, key in ((self.e_fill, 'fill'), (self.e_edge, 'edge')):
+            if same(key):
+                btn.set_color(s[key], notify=False)
+            else:
+                btn.color = s[key]
+                btn.set_mixed()
+        self.sp_editor.setTitle(tr('선택한 종의 기호 — {n}종 (바꾼 항목만 모두에 적용)', n=len(sel)) if multi
+                                else self.sp_editor_title)
         self._loading = False
         self.sp_editor.setEnabled(True)
 
-    def style_changed(self):
-        if self._loading or not self._sel_species or self._sel_species not in self.styles:
+    def style_changed(self, *fields):
+        """편집칸에서 바뀐 항목(fields)만 고른 종 모두에 적용. fields가 없으면 모든 항목(한 종일 때)."""
+        if self._loading:
             return
-        s = self.styles[self._sel_species]
-        lab = self.e_label.text()
-        s.update(label=lab, custom_label=bool(lab.strip()), italic=cb_value(self.e_italic),
-                 marker=cb_value(self.e_marker) or 'o', size=self.e_size.value(),
-                 hollow=self.e_hollow.isChecked(), edge_lw=self.e_edge_lw.value(),
-                 visible=self.e_visible.isChecked(), fill=self.e_fill.color, edge=self.e_edge.color)
+        sel = [sp for sp in (self._sel_list or ([self._sel_species] if self._sel_species else [])) if sp in self.styles]
+        if not sel:
+            return
+        if not fields:
+            fields = ('italic', 'marker', 'size', 'hollow', 'edge_lw', 'visible', 'fill', 'edge') + \
+                     (('label',) if len(sel) == 1 else ())
+        vals = {}
+        for f in fields:
+            if f == 'label':
+                if len(sel) > 1:
+                    continue
+                lab = self.e_label.text()
+                vals.update(label=lab, custom_label=bool(lab.strip()))
+            elif f in ('italic', 'marker'):
+                cb = self.e_italic if f == 'italic' else self.e_marker
+                if cb.currentIndex() < 0:
+                    continue
+                vals[f] = cb_value(cb) or ('o' if f == 'marker' else ITALIC_MODES[0])
+            elif f in ('size', 'edge_lw'):
+                sb = self.e_size if f == 'size' else self.e_edge_lw
+                sb.setStyleSheet('')
+                vals[f] = sb.value()
+            elif f in ('hollow', 'visible'):
+                cbx = self.e_hollow if f == 'hollow' else self.e_visible
+                if cbx.checkState() == Qt.PartiallyChecked:
+                    continue
+                vals[f] = cbx.isChecked()
+            elif f in ('fill', 'edge'):
+                vals[f] = (self.e_fill if f == 'fill' else self.e_edge).color
+        if not vals:
+            return
+        for sp in sel:
+            self.styles[sp].update(vals)
         self.refresh_species()
         self.schedule_redraw()
 
@@ -902,22 +1038,29 @@ class MainWindow(QMainWindow):
             return
         if which == 'fill':
             self._loading = True
+            self.e_hollow.setTristate(False)
             self.e_hollow.setChecked(False)
+            self.e_fill.set_color(c, notify=False)
             self._loading = False
-            self.e_fill.set_color(c)
+            self.style_changed('hollow', 'fill')
         else:
             self.e_edge.set_color(c)
 
     def move_species(self, d):
-        sp = self._sel_species
-        if not sp:
+        sel = [sp for sp in (self._sel_list or ([self._sel_species] if self._sel_species else [])) if sp in self.styles]
+        if not sel:
             return
         order = self.species_order()
-        i = order.index(sp)
-        j = i + d
-        if not 0 <= j < len(order):
+        picked = set(sel)
+        idx = range(len(order)) if d < 0 else range(len(order) - 1, -1, -1)
+        moved = False
+        for i in idx:
+            j = i + d
+            if order[i] in picked and 0 <= j < len(order) and order[j] not in picked:
+                order[i], order[j] = order[j], order[i]
+                moved = True
+        if not moved:
             return
-        order[i], order[j] = order[j], order[i]
         for k, name in enumerate(order):
             self.styles[name]['order'] = k
         self.refresh_species()
@@ -1135,6 +1278,20 @@ class MainWindow(QMainWindow):
         gl.addLayout(row, 5, 0, 1, 4)
         gl.addWidget(hint(tr('묶인 기호는 기록들의 평균 위치에 하나만 그리고, 개체 수는 합산합니다 '
                           '(표·CSV·HTML의 원 기록은 그대로).')), 6, 0, 1, 4)
+        row = QHBoxLayout()
+        row.addWidget(self.bind('pie', QCheckBox(tr('다른 종도 한 원으로 묶기 (종별 색 조각) — 반경'))))
+        row.addWidget(self.bind('pie_km', dspin(0, 100, 0.5, 1)))
+        row.addWidget(QLabel('km'))
+        row.addStretch(1)
+        gl.addLayout(row, 7, 0, 1, 4)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr('  └ 원 크기 (가장 큰 기호 ×)')))
+        row.addWidget(self.bind('pie_scale', dspin(0.5, 4, 0.1, 1)))
+        row.addStretch(1)
+        gl.addLayout(row, 8, 0, 1, 4)
+        gl.addWidget(hint(tr('반경 안에 여러 종이 있으면 원 하나로 그리고 종마다 채우기 색으로 조각을 나눕니다 '
+                          '(0 km = 좌표가 같을 때만). 점 크기 = 개체 수를 켜면 원 크기는 합친 개체 수, '
+                          '조각은 개체 수 비율입니다. 컬러 기호 세트와 함께 쓰세요.')), 9, 0, 1, 4)
         gl.setColumnStretch(1, 1)
         lay.addWidget(g)
 
@@ -1161,6 +1318,10 @@ class MainWindow(QMainWindow):
         gl.addWidget(self.bind('count_min_size', dspin(0.5, 20, 0.5, 1)), 2, 3)
         gl.addWidget(QLabel(tr('점 불투명도')), 3, 0)
         gl.addWidget(self.bind('point_alpha', dspin(0.1, 1, 0.05)), 3, 1)
+        b = self.bind('big_below', QCheckBox(tr('큰 점을 아래로')))
+        b.setToolTip(tr('종이 달라도 큰 점을 먼저(아래에) 그려 작은 점이 가려지지 않게 합니다. '
+                        '끄면 범례 순서대로 그립니다.'))
+        gl.addWidget(b, 3, 2, 1, 2)
         cb = ComboBox()
         add_values(cb, corners + ['없음'])
         gl.addWidget(QLabel(tr('크기 범례 위치')), 4, 0)
@@ -1492,30 +1653,62 @@ class MainWindow(QMainWindow):
         self.out_dpi.setEditable(True)
         self.out_dpi.addItems(['300', '600', '1200'])
         self.out_dpi.setCurrentText(str(self.st['dpi']))
-        self.out_dpi.currentTextChanged.connect(lambda *_: self.mark_dirty())
+        self.out_dpi.currentTextChanged.connect(lambda *_: (self.mark_dirty(), self.update_px_label()))
         gl.addWidget(QLabel(tr('해상도(dpi)')), 1, 0)
         gl.addWidget(self.out_dpi, 1, 1)
+        self.px_lab = QLabel('')
+        self.px_lab.setWordWrap(True)
+        self.px_lab.setTextFormat(Qt.RichText)
+        gl.addWidget(self.px_lab, 3, 0, 1, 3)
         gl.addWidget(hint(tr('높이는 지도 범위 비율에 맞춰 자동으로 정해집니다. 오른쪽 지도 화면은 이 크기로 '
-                          '출력했을 때와 같은 배치(글자·점·선 비율)로 축소/확대해 보여 줍니다.')), 3, 0, 1, 3)
+                          '출력했을 때와 같은 배치(글자·점·선 비율)로 축소/확대해 보여 줍니다.')), 4, 0, 1, 3)
         gl.setColumnStretch(2, 1)
         lay.addWidget(g)
 
-        g = QGroupBox(tr('저장'))
-        gl = QVBoxLayout(g)
-        for txt, fn in (('출력 미리보기 (실제 크기 배치)', self.preview_output),
-                        ('그림 저장 (SVG · PDF · EPS · PNG · TIFF)…', self.export_figure),
-                        ('인터랙티브 HTML 지도 저장 (검토·공유용)…', self.export_html),
-                        ('엑셀로 내보내기 (입력 양식 형식, 다시 불러오기 가능)…', self.export_excel),
-                        ('좌표 변환표 CSV 저장 (DD·DMS)…', self.export_csv)):
+        def btn(txt, fn, tip=''):
             b = QPushButton(tr(txt))
             b.setMinimumHeight(32)
-            b.clicked.connect(fn)
-            gl.addWidget(b)
+            b.clicked.connect(lambda *_: fn())
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # 한 줄의 버튼 폭을 똑같이
+            b.setMinimumWidth(60)
+            if tip:
+                b.setToolTip(tr(tip))
+            return b
+
+        g = QGroupBox(tr('그림 저장'))
+        gl = QGridLayout(g)
+        gl.addWidget(btn('출력 미리보기 (실제 크기 배치)', self.preview_output), 0, 0, 1, 3)
+        self.fig_btns = {}
+        for i, (fmt, txt, tip) in enumerate((
+                ('svg', 'SVG (벡터)…', '글자가 편집 가능한 텍스트로 저장됩니다. 일러스트레이터·잉크스케이프에서 다듬기 좋음'),
+                ('pdf', 'PDF (벡터)…', '벡터. 논문 투고·인쇄용'),
+                ('eps', 'EPS (벡터)…', '벡터. EPS를 요구하는 학술지용 (투명도는 지원되지 않음)'),
+                ('png', 'PNG…', '래스터(무손실). 위의 해상도(dpi)로 저장'),
+                ('tif', 'TIFF (LZW)…', '래스터(무손실, LZW 압축). 위의 해상도(dpi)로 저장 — 학술지 Figure 투고용'),
+                ('jpg', 'JPEG…', '래스터(손실 압축, 품질 95). 위의 해상도(dpi)로 저장 — 발표·웹용'))):
+            b = btn(txt, lambda f=fmt: self.export_figure(f), tip)
+            self.fig_btns[fmt] = b
+            gl.addWidget(b, 1 + i // 3, i % 3)
+        for c in range(3):
+            gl.setColumnStretch(c, 1)
+        lay.addWidget(g)
+
+        g = QGroupBox(tr('지도·데이터 내보내기'))
+        gl = QGridLayout(g)
+        gl.addWidget(btn('인터랙티브 HTML 지도 (검토·공유용)…', self.export_html), 0, 0, 1, 3)
+        gl.addWidget(btn('엑셀 (입력 양식)…', self.export_excel,
+                         '입력 양식과 같은 열로 저장 — 다시 불러오기 가능'), 1, 0)
+        gl.addWidget(btn('CSV (입력 양식)…', self.export_template_csv,
+                         '입력 양식과 같은 열의 CSV(UTF-8) — 다시 불러오기 가능'), 1, 1)
+        gl.addWidget(btn('좌표 변환표 CSV (DD·DMS)…', self.export_csv,
+                         '기록별 원래 좌표·십진 좌표·도분초·오류 내용을 정리한 검토용 표'), 1, 2)
+        for c in range(3):
+            gl.setColumnStretch(c, 1)
         lay.addWidget(g)
         lay.addWidget(hint(tr('· 논문 Figure는 SVG/PDF(벡터)로 저장 후 일러스트레이터 등에서 다듬기를 권장합니다.\n'
                            '· SVG의 글자는 편집 가능한 텍스트로 저장됩니다.\n'
                            '· HTML 지도는 인터넷 연결 시 배경 지도(Esri 일반·지형·위성)를 불러옵니다.\n'
-                           '· 지도 자료: Natural Earth 1:10m (퍼블릭 도메인)')))
+                           '· 지도 자료: Natural Earth 1:110m·1:50m·1:10m (퍼블릭 도메인)')))
         lay.addStretch(1)
         return w
 
@@ -1547,6 +1740,31 @@ class MainWindow(QMainWindow):
         for b, v in zip(self.width_btns, presets):
             b.setText(f'{v:g}')
             b.setProperty('w', v)
+
+    def update_px_label(self):
+        """내보내기 탭: 지금 크기·dpi로 래스터 저장 시 예상 픽셀 크기."""
+        lab = getattr(self, 'px_lab', None)
+        if lab is None or not getattr(self, '_page_in', None):
+            return
+        W, H = self._page_in
+        try:
+            dpi = float(self.out_dpi.currentText())
+        except ValueError:
+            lab.setText(tr('해상도(dpi) 값을 확인하세요.'))
+            return
+        pw, ph = int(W * dpi), int(H * dpi)   # matplotlib과 같은 계산(버림)
+        mp = pw * ph / 1e6
+        mb = pw * ph * 3 / 1024 ** 2
+        warn = ''
+        if mp > 150:
+            warn = ' <span style="color:#b00020">' + tr('— 매우 큼: 저장이 오래 걸리거나 메모리가 부족할 수 있습니다') + '</span>'
+        lab.setText(tr('예상 크기 (PNG·TIFF·JPEG): <b>{w} × {h} px</b> ({mp:.1f} MP, 압축 전 약 {mb:.0f} MB){warn}<br>'
+                       '<span style="color:#666">SVG·PDF·EPS는 벡터라 해상도와 관계없이 선명합니다.</span>',
+                       w=f'{pw:,}', h=f'{ph:,}', mp=mp, mb=mb, warn=warn))
+        for k in ('png', 'tif', 'jpg'):
+            b = getattr(self, 'fig_btns', {}).get(k)
+            if b is not None:
+                b.setStatusTip(f'{pw} × {ph} px')
 
     def fmt_size(self, w_in, h_in):
         """그림 크기(인치)를 현재 단위 문자열로."""
@@ -1596,13 +1814,21 @@ class MainWindow(QMainWindow):
         lay.addWidget(hint(tr('출력 크기 {size} · 화면 표시는 축소/확대된 것입니다.', size=self.fmt_size(w, h))))
         dlg.exec()
 
-    def export_figure(self):
+    FIG_FILTERS = {'svg': ('SVG (벡터) (*.svg)', '.svg'), 'pdf': ('PDF (벡터) (*.pdf)', '.pdf'),
+                   'eps': ('EPS (벡터) (*.eps)', '.eps'), 'png': ('PNG (*.png)', '.png'),
+                   'tif': ('TIFF (*.tif *.tiff)', '.tif'), 'jpg': ('JPEG (*.jpg *.jpeg)', '.jpg')}
+
+    def export_figure(self, fmt=None):
         st = self.out_settings()
         if not st:
             return
-        path = ask_save_path(self, tr('그림 저장'),
-                             tr('SVG (벡터) (*.svg);;PDF (벡터) (*.pdf);;EPS (벡터) (*.eps);;PNG (*.png);;'
-                             'TIFF (*.tif *.tiff);;JPEG (*.jpg)'), '.svg')
+        if fmt in self.FIG_FILTERS:
+            flt, ext0 = self.FIG_FILTERS[fmt]
+            path = ask_save_path(self, tr('그림 저장'), tr(flt), ext0)
+        else:
+            path = ask_save_path(self, tr('그림 저장'),
+                                 tr('SVG (벡터) (*.svg);;PDF (벡터) (*.pdf);;EPS (벡터) (*.eps);;PNG (*.png);;'
+                                 'TIFF (*.tif *.tiff);;JPEG (*.jpg)'), '.svg')
         if not path:
             return
         ext = os.path.splitext(path)[1].lower()
@@ -1618,7 +1844,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, APP_NAME, tr('저장 실패:\n{e}', e=e))
             return
         w, h = fig.get_size_inches()
-        self.set_status(tr('저장됨: {path}  ({size})', path=path, size=self.fmt_size(w, h)))
+        size = self.fmt_size(w, h)
+        if ext in ('.png', '.tif', '.tiff', '.jpg', '.jpeg'):
+            size += f' · {int(w * st["dpi"])} × {int(h * st["dpi"])} px'
+        self.set_status(tr('저장됨: {path}  ({size})', path=path, size=size))
 
     def export_csv(self):
         if not self.records:
@@ -1709,19 +1938,32 @@ class MainWindow(QMainWindow):
                 return
             self.set_status(tr('입력 양식 저장됨: {path}', path=path))
 
-    def export_excel(self):
+    def export_excel(self, fmt='xlsx'):
         if not self.records:
             QMessageBox.information(self, APP_NAME, tr('내보낼 기록이 없습니다.'))
             return
-        path = ask_save_path(self, tr('엑셀로 내보내기'), tr('엑셀 (*.xlsx)'), '.xlsx')
+        fmt = 'csv' if fmt == 'csv' else 'xlsx'   # QAction.triggered(bool)로 불려도 엑셀
+        if fmt == 'csv':
+            path = ask_save_path(self, tr('CSV로 내보내기'), 'CSV (*.csv)', '.csv')
+        else:
+            path = ask_save_path(self, tr('엑셀로 내보내기'), tr('엑셀 (*.xlsx)'), '.xlsx')
         if not path:
             return
         try:
-            R.write_template(path, self.records)
+            if fmt == 'csv':
+                R.write_template_csv(path, self.records)
+            else:
+                R.write_template(path, self.records)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, APP_NAME, tr('저장 실패:\n{e}\n(엑셀에서 같은 파일이 열려 있으면 닫고 다시 시도하세요)', e=e))
             return
-        self.set_status(tr('엑셀로 저장됨: {path} ({n}건)', path=path, n=len(self.records)))
+        if fmt == 'csv':
+            self.set_status(tr('CSV로 저장됨: {path} ({n}건)', path=path, n=len(self.records)))
+        else:
+            self.set_status(tr('엑셀로 저장됨: {path} ({n}건)', path=path, n=len(self.records)))
+
+    def export_template_csv(self):
+        self.export_excel('csv')
 
     def import_rows(self, rows, mapping, replace):
         recs = R.build_records(rows, mapping)
@@ -1926,6 +2168,8 @@ class MainWindow(QMainWindow):
             self.fig.set_size_inches(cw / d, ch / d, forward=False)
             pct = d / max(self.canvas.logicalDpiX(), 1) * 100
             self.page_lab.setText(tr('출력 {size} · 화면 {p:.0f}%  ', size=self.fmt_size(W, H), p=pct))
+        self._page_in = (W, H)
+        self.update_px_label()
         keep = None
         if self.ax is not None and self._last_ext == key:
             keep = (self.ax.get_xlim(), self.ax.get_ylim())
@@ -1958,12 +2202,12 @@ class MainWindow(QMainWindow):
         if not groups or not len(event.ind):
             return
         group = groups[event.ind[0]]
-        r = self.records[group[0]]
         self.select_rows(group)
         if len(group) > 1:
             locs = ' / '.join(dict.fromkeys(self.records[i].locality for i in group if self.records[i].locality))
             n = sum(self.records[i].count for i in group)
-            self.set_status(tr('{sp} | {g}건 묶음 · {n}개체 | {locs}', sp=r.species, g=len(group), n=n, locs=locs))
+            sps = ', '.join(dict.fromkeys(self.records[i].species for i in group))
+            self.set_status(tr('{sp} | {g}건 묶음 · {n}개체 | {locs}', sp=sps, g=len(group), n=n, locs=locs))
 
     def on_table_select(self):
         rows = self.selected_rows()
@@ -1987,6 +2231,65 @@ class MainWindow(QMainWindow):
                             else f'{r.species} | {r.status}')
         self.canvas.draw_idle()
 
+    def event_lonlat(self, event):
+        """지도 위 마우스 위치 → (위도, 경도). 지도 밖이면 None."""
+        if event.inaxes is None or self.proj is None or event.xdata is None or event.ydata is None:
+            return None
+        lon = float(event.xdata)
+        lat = float(self.proj.inv_lat(event.ydata))
+        if not (-90 <= lat <= 90):
+            return None
+        lon = (lon + 180) % 360 - 180 if not (-180 <= lon <= 180) else lon
+        return lat, lon
+
+    def on_map_press(self, event):
+        self._rpress = (event.x, event.y) if event.button == 3 else None
+
+    def on_map_release(self, event):
+        # 오른쪽 버튼을 끌지 않고 눌렀다 뗐을 때만 메뉴 (확대 도구의 오른쪽 끌기 = 축소는 그대로)
+        if event.button != 3 or self._rpress is None:
+            return
+        x0, y0 = self._rpress
+        self._rpress = None
+        if abs(event.x - x0) > 4 or abs(event.y - y0) > 4:
+            return
+        ll = self.event_lonlat(event)
+        if ll is None:
+            return
+        self.show_map_menu(*ll)
+
+    def show_map_menu(self, lat, lon, pos=None):
+        dd = f'{lat:.5f}, {lon:.5f}'
+        dms = f'{to_dms(lat, "lat")} {to_dms(lon, "lon")}'
+        m = QMenu(self)
+        m.addAction(tr('이 위치에 새 기록 추가…'), lambda: self.add_record_at(lat, lon, None))
+        rows = [i for i in self.selected_rows() if i < len(self.records)]
+        if rows:
+            ref = self.records[rows[0]]
+            if ref.species:
+                m.addAction(tr('이 위치에 같은 종 기록 추가 ({sp})…', sp=ref.species),
+                            lambda: self.add_record_at(lat, lon, ref))
+        m.addSeparator()
+        m.addAction(tr('좌표 복사 (DD): {c}', c=dd), lambda: self.copy_text(dd))
+        m.addAction(tr('좌표 복사 (DMS): {c}', c=dms), lambda: self.copy_text(dms))
+        m.addAction(tr('좌표 복사 (위도⇥경도, 엑셀 두 칸)'),
+                    lambda: self.copy_text(f'{lat:.5f}\t{lon:.5f}'))
+        self._map_menu = m          # 테스트용
+        m.popup(pos or QCursor.pos())
+
+    def copy_text(self, text):
+        QApplication.clipboard().setText(text)
+        self.set_status(tr('복사됨: {t}', t=text.replace('\t', '  ')))
+
+    def add_record_at(self, lat, lon, ref=None):
+        """지도에서 고른 위치로 기록 추가 창을 연다 (ref가 있으면 그 종 이름을 미리 채움)."""
+        t = R.Record(raw_lat=f'{lat:.5f}', raw_lon=f'{lon:.5f}')
+        if ref is not None:
+            t.set_names(ref.family, ref.genus, ref.epithet, ref.author, ref.subgenus, ref.subspecies)
+        dlg = RecordDialog(self, None, template=t)
+        self._rec_dlg = dlg         # 테스트용
+        return dlg.exec()
+
     def on_motion(self, event):
         if event.inaxes is None or self.proj is None:
             self.coord_lab.setText('')
@@ -1997,6 +2300,8 @@ class MainWindow(QMainWindow):
 
     def change_language(self, code):
         i18n.set_language(code)
+        if code == i18n.LANG:   # 지금 언어로 되돌림 → 안내 필요 없음
+            return
         QMessageBox.information(self, APP_NAME, '프로그램을 다시 시작하면 한국어로 표시됩니다.' if code == 'ko'
                                 else 'The program will be shown in English after restart.')
 
@@ -2032,6 +2337,7 @@ class MappingDialog(QDialog):
         self.cbs = {}
         for i, (k, t) in enumerate((('family', '과'), ('genus', '속'), ('species', '종 (또는 학명 전체)'),
                                     ('author', '명명자'), ('epithet', '종소명 (따로 있을 때)'),
+                                    ('subgenus', '아속'), ('subspecies', '아종'),
                                     ('count', '개체 수'), ('locality', '채집지'), ('label', '라벨 (좌표 포함 문장)'),
                                     ('lat', '위도'), ('lon', '경도'), ('coord', '좌표 (위·경도 한 칸)'))):
             cb = ComboBox()
@@ -2091,8 +2397,8 @@ class PasteDialog(QDialog):
         self._user_header = False
         lay = QVBoxLayout(self)
         lay.addWidget(hint(tr('엑셀에서 복사한 표를 그대로 붙여넣으세요 (열은 탭으로 구분).\n'
-                           '· 입력 양식의 열 제목(Family, Genus, Species, Author, No. of specimens, label, Locality, '
-                           'Latitude, Longitude)까지 함께 복사하면 열 지정 없이 바로 들어갑니다.\n'
+                           '· 입력 양식의 열 제목(Family, Genus, Subgenus, Species, Subspecies, Author, No. of specimens, '
+                           'label, Locality, Latitude, Longitude)까지 함께 복사하면 열 지정 없이 바로 들어갑니다.\n'
                            '· 그 밖의 표는 다음 화면에서 각 열이 어떤 항목인지 지정합니다.\n'
                            '· 위도·경도 칸이 비어 있는 행은 라벨 문장 속 좌표를 대신 읽습니다.')))
         self.text = QPlainTextEdit()
@@ -2137,10 +2443,10 @@ class PasteDialog(QDialog):
 
 
 class RecordDialog(QDialog):
-    def __init__(self, app, index):
+    def __init__(self, app, index, template=None):
         super().__init__(app)
         self.app, self.index = app, index
-        r = app.records[index] if index is not None else R.Record()
+        r = app.records[index] if index is not None else (template or R.Record())
         self.setWindowTitle(tr('기록 수정') if index is not None else tr('기록 추가'))
         self.setMinimumWidth(560)
         form = QFormLayout()
@@ -2153,10 +2459,12 @@ class RecordDialog(QDialog):
             return cb
         self.fam = combo((x.family for x in app.records), r.family)
         self.gen = combo((x.genus for x in app.records), r.genus)
+        self.sg = combo((x.subgenus for x in app.records), r.subgenus)
         self.ep = combo((x.epithet for x in app.records), r.epithet)
+        self.ssp = combo((x.subspecies for x in app.records), r.subspecies)
         self.au = combo((x.author for x in app.records), r.author)
         self.full = QLineEdit()
-        self.full.setPlaceholderText(tr('학명 전체를 붙여넣고 Enter → 속·종·명명자로 나눔'))
+        self.full.setPlaceholderText(tr('학명 전체를 붙여넣고 Enter → 속·아속·종·아종·명명자로 나눔'))
         self.full.returnPressed.connect(self.split_full)
         self.raw = QLineEdit(r.raw)
         self.lat = QLineEdit(r.raw_lat)
@@ -2166,7 +2474,9 @@ class RecordDialog(QDialog):
         self.inc.setChecked(r.include)
         form.addRow(tr('과'), self.fam)
         form.addRow(tr('속'), self.gen)
+        form.addRow(tr('아속'), self.sg)
         form.addRow(tr('종'), self.ep)
+        form.addRow(tr('아종'), self.ssp)
         form.addRow(tr('명명자'), self.au)
         form.addRow(tr('(학명 나누기)'), self.full)
         self.cnt = SpinBox()
@@ -2198,11 +2508,13 @@ class RecordDialog(QDialog):
         self.check()
 
     def split_full(self):
-        g, e, a = R.split_name(self.full.text())
-        if g:
-            self.gen.setCurrentText(g)
-            self.ep.setCurrentText(e)
-            self.au.setCurrentText(a)
+        n = R.parse_name(self.full.text())
+        if n['genus']:
+            self.gen.setCurrentText(n['genus'])
+            self.sg.setCurrentText(n['subgenus'])
+            self.ep.setCurrentText(n['epithet'])
+            self.ssp.setCurrentText(n['subspecies'])
+            self.au.setCurrentText(n['author'])
             self.full.clear()
 
     def _make(self):
@@ -2210,7 +2522,7 @@ class RecordDialog(QDialog):
                      raw_lon=self.lon.text().strip(), locality=self.loc.text().strip(),
                      include=self.inc.isChecked(), count=self.cnt.value(), label=self.lab.text().strip())
         r.set_names(self.fam.currentText(), self.gen.currentText(), self.ep.currentText(),
-                    self.au.currentText())
+                    self.au.currentText(), self.sg.currentText(), self.ssp.currentText())
         return r.reparse()
 
     def check(self):

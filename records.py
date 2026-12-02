@@ -26,19 +26,39 @@ class Record:
     author: str = ''       # 명명자
     count: int = 1         # 개체 수
     label: str = ''        # 라벨 문장 (좌표가 없으면 여기서 좌표를 읽음)
+    subgenus: str = ''     # 아속 (괄호 없이)
+    subspecies: str = ''   # 아종
 
-    def set_names(self, family='', genus='', epithet='', author=''):
+    def set_names(self, family='', genus='', epithet='', author='', subgenus='', subspecies=''):
         self.family, self.genus, self.epithet, self.author = (
-            family.strip(), genus.strip(), epithet.strip(), author.strip())
-        self.species = name_key(self.genus, self.epithet)
+            str(family).strip(), str(genus).strip(), str(epithet).strip(), str(author).strip())
+        self.subgenus = str(subgenus).strip().strip('()').strip()
+        self.subspecies = str(subspecies).strip()
+        self.species = name_key(self.genus, self.epithet, self.subspecies)
         return self
 
     def fill_names_from_species(self):
-        """예전 프로젝트처럼 속·종 칸이 비어 있으면 종 이름에서 나눠 채운다."""
+        """예전 프로젝트 정리: 속·종 칸이 비어 있으면 종 이름에서 나눠 채우고,
+        종 칸에 함께 들어 있던 아속 '(…)'·아종은 각자 칸으로 옮긴다."""
         if not (self.genus or self.epithet) and self.species and self.species not in (NO_NAME, '(종명 없음)'):
-            g, e, a = split_name(self.species)
-            self.set_names(self.family, g, e, self.author or a)
+            n = parse_name(self.species)
+            self.set_names(self.family, n['genus'], n['epithet'], self.author or n['author'],
+                           n['subgenus'], n['subspecies'])
+        elif self.genus and not self.subgenus and not self.subspecies and self.epithet:
+            n = parse_name(f'{self.genus} {self.epithet}')
+            if n['subgenus'] or n['subspecies']:
+                self.set_names(self.family, self.genus, n['epithet'], self.author, n['subgenus'],
+                               n['subspecies'])
         return self
+
+    @property
+    def sci_name(self):
+        """속 (아속) 종 아종"""
+        parts = [self.genus]
+        if self.subgenus:
+            parts.append(f'({self.subgenus})')
+        parts += [self.epithet, self.subspecies]
+        return ' '.join(p for p in parts if p)
 
     def reparse(self):
         self.status = ''
@@ -77,12 +97,92 @@ _OPEN_WORDS = {'sp.', 'sp', 'spp.', 'spp', 'cf.', 'cf', 'aff.', 'aff', 'nr.', 's
                'f.', 'n.', 'nov.', 'gr.', 'group', 'complex', 'sensu', 's.l.', 's.str.'}
 
 
-def name_key(genus, epithet):
-    return f'{genus} {epithet}'.strip() or NO_NAME
+_AUTHOR_PARTICLES = {'de', 'del', 'della', 'di', 'da', 'dos', 'du', 'le', 'la', 'van', 'von', 'der', 'den',
+                     'ter', 'ten', 'zur', 'y', "d'"}
+_OPEN_FIRST = {'sp', 'spp', 'cf', 'aff', 'nr', 'near', 'gr', 'group', 'indet', 'n', 'nov', 'undet', 'gen'}
+
+
+def name_key(genus, epithet, subspecies=''):
+    """종 구분 키 (기호·범례 단위). 아속은 넣지 않음, 아종은 넣음."""
+    return ' '.join(p for p in (genus, epithet, subspecies) if p).strip() or NO_NAME
+
+
+_OPEN_RE = re.compile(r'^(?:spp?|cf|aff|nr|near|gr|group|indet|undet|n|nov|gen|spec|species|morphosp|msp)'
+                      r'(?:$|[.\d_\-])', re.IGNORECASE)
+
+
+def is_open_name(epithet):
+    """종소명이 비었거나 미동정 표기(sp., sp.1, sp1, spp., cf., aff., nr. …)인지"""
+    t = str(epithet or '').strip().split()
+    if not t:
+        return True
+    tok = t[0].lower()
+    return tok.rstrip('.') in _OPEN_FIRST or bool(_OPEN_RE.match(tok)) or tok in ('?', '-')
+
+
+def parse_name(full):
+    """학명 문자열 -> {genus, subgenus, epithet, subspecies, author}
+    'Acrotrichis (Ctenopteryx) grandicollis grandicollis (Mannerheim, 1844)'
+    -> Acrotrichis / Ctenopteryx / grandicollis / grandicollis / (Mannerheim, 1844)
+    'Imaginidium (Fictella) sp. A' -> Imaginidium / Fictella / sp. A / '' / ''"""
+    out = {'genus': '', 'subgenus': '', 'epithet': '', 'subspecies': '', 'author': ''}
+    toks = str(full).split()
+    if not toks:
+        return out
+    out['genus'] = toks[0]
+    i = 1
+    if i < len(toks):
+        t = toks[i]
+        core = t.strip('()')
+        if t.startswith('(') and t.endswith(')') and core[:1].isupper() and core.replace('.', '').isalpha():
+            out['subgenus'] = core
+            i += 1
+
+    def is_epithet_tok(t):
+        core = t.strip('(),;')
+        return bool(core) and (core[:1].islower() or core.isdigit())
+
+    # 종소명: 미동정 표기(sp. 1, cf. xxx, sp. A …)는 이어지는 낱말까지 한 덩어리
+    ep = []
+    prev_open = False
+    while i < len(toks):
+        t = toks[i]
+        low = t.lower()
+        core = t.strip('(),;')
+        if low in _OPEN_WORDS or prev_open:
+            ep.append(t)
+            prev_open = low in _OPEN_WORDS
+            i += 1
+            continue
+        if not ep and is_epithet_tok(t) and low not in _AUTHOR_PARTICLES:
+            ep.append(t)
+            i += 1
+            # 숫자 꼬리 (sp. 와 함께 쓰지 않은 '1' 같은) 는 그대로 둠
+            break
+        if ep and any(ch.isdigit() for ch in core) and len(core) == 4:
+            break  # 연도 → 명명자
+        break
+    out['epithet'] = ' '.join(ep)
+    # 아종: ssp./subsp. 표시 뒤의 이름, 또는 종소명 뒤의 소문자 낱말(명명자 접두어 제외)
+    if i < len(toks):
+        low = toks[i].lower()
+        if low in ('ssp.', 'subsp.', 'ssp', 'subsp') and i + 1 < len(toks):
+            out['subspecies'] = toks[i + 1].strip(',;')
+            i += 2
+        elif low in ('var.', 'var', 'f.', 'ab.', 'morpha') and i + 1 < len(toks):
+            out['subspecies'] = toks[i] + ' ' + toks[i + 1].strip(',;')   # 옛 문헌의 변종 등: 표시는 그대로
+            i += 2
+        elif (ep and not is_open_name(out['epithet']) and is_epithet_tok(toks[i])
+              and low not in _AUTHOR_PARTICLES and not toks[i].startswith('(')
+              and not any(ch.isdigit() for ch in toks[i])):
+            out['subspecies'] = toks[i].strip(',;')
+            i += 1
+    out['author'] = ' '.join(toks[i:])
+    return out
 
 
 def split_name(full):
-    """학명 문자열 -> (속, 종, 명명자)
+    """(예전 방식) 학명 문자열 -> (속, 종, 명명자) — 새 코드는 parse_name을 쓴다.
     'Exemplotrichis primus Auctor, 2026' -> ('Exemplotrichis', 'primus', 'Auctor, 2026')
     'Imaginidium (Fictella) sp. A'       -> ('Imaginidium', '(Fictella) sp. A', '')"""
     toks = str(full).split()
@@ -135,13 +235,17 @@ def count_from_label(label):
 
 
 # ---------- 표준 입력 양식 ----------
-TEMPLATE_COLS = ['Family', 'Genus', 'Species', 'Author', 'No. of specimens', 'label', 'Locality',
-                 'Latitude', 'Longitude']
-TEMPLATE_KEYS = ['family', 'genus', 'species', 'author', 'count', 'label', 'locality', 'lat', 'lon']
+TEMPLATE_COLS = ['Family', 'Genus', 'Subgenus', 'Species', 'Subspecies', 'Author', 'No. of specimens', 'label',
+                 'Locality', 'Latitude', 'Longitude']
+TEMPLATE_KEYS = ['family', 'genus', 'subgenus', 'species', 'subspecies', 'author', 'count', 'label', 'locality',
+                 'lat', 'lon']
+TEMPLATE_OPTIONAL = {'Subgenus', 'Subspecies'}   # 1.0 양식(이 두 칸 없음)도 그대로 읽힘
 TEMPLATE_HELP = [
     ('Family', '과', 'Fictiidae'),
     ('Genus', '속', 'Exemplotrichis'),
+    ('Subgenus', '아속 (괄호 없이). 없으면 비움', 'Fictella'),
     ('Species', '종 (종소명, sp. 1 등). 학명 전체를 써도 됨', 'primus'),
+    ('Subspecies', '아종. 없으면 비움', 'secundus'),
     ('Author', '명명자 (연도 포함)', 'Auctor, 2026'),
     ('No. of specimens', '개체 수. 12 / 12 exs. / 3♂2♀ 모두 가능. 비우면 라벨 맨 앞(예: 2♂♂1♀)에서 읽고, 없으면 1',
      '3♂2♀'),
@@ -156,9 +260,38 @@ TEMPLATE_HELP = [
 def template_mapping(headers):
     """열 제목이 표준 양식과 같으면 mapping, 아니면 None."""
     norm = {_norm(h): h for h in headers}
-    if all(_norm(c) in norm for c in TEMPLATE_COLS):
-        return {k: norm[_norm(c)] for k, c in zip(TEMPLATE_KEYS, TEMPLATE_COLS)}
+    if all(_norm(c) in norm for c in TEMPLATE_COLS if c not in TEMPLATE_OPTIONAL):
+        return {k: norm.get(_norm(c), '') for k, c in zip(TEMPLATE_KEYS, TEMPLATE_COLS)}
     return None
+
+
+def template_rows(records, as_text=False):
+    """기록 → 입력 양식(TEMPLATE_COLS) 순서의 행 목록. 빈 칸은 None.
+    as_text=True(CSV)면 좌표 원문을 숫자로 바꾸지 않고 그대로 둔다 ('-60' → '-60.0' 방지)."""
+    out = []
+    for r in records:
+        lat = lon = None
+        if r.raw_lat.strip() or r.raw_lon.strip():
+            if as_text:
+                lat, lon = r.raw_lat.strip() or None, r.raw_lon.strip() or None
+            else:
+                lat, lon = _num_or_str(r.raw_lat), _num_or_str(r.raw_lon)
+        elif r.raw.strip() and r.lat is not None:
+            lat, lon = round(r.lat, 6), round(r.lon, 6)
+        elif r.raw.strip():
+            lat = r.raw  # 읽지 못한 좌표 원문은 위도 칸에 그대로 남김
+        out.append([r.family or None, r.genus or None, r.subgenus or None, r.epithet or None,
+                    r.subspecies or None, r.author or None, r.count, r.label or None, r.locality or None, lat, lon])
+    return out
+
+
+def write_template_csv(path, records):
+    """입력 양식과 같은 열의 CSV (UTF-8 BOM: 엑셀에서 한글이 깨지지 않음). 다시 불러오기 가능."""
+    with open(path, 'w', encoding='utf-8-sig', newline='') as fp:
+        w = csv.writer(fp)
+        w.writerow(TEMPLATE_COLS)
+        for row in template_rows(records, as_text=True):
+            w.writerow(['' if v is None else v for v in row])
 
 
 def write_template(path, records=None):
@@ -175,19 +308,11 @@ def write_template(path, records=None):
         c.font = head_font
         c.fill = head_fill
         c.alignment = Alignment(vertical='center')
-    for col, wd in zip('ABCDEFGHI', (13, 14, 14, 22, 10, 60, 24, 13, 13)):
+    for col, wd in zip('ABCDEFGHIJK', (13, 14, 12, 14, 12, 22, 10, 60, 24, 13, 13)):
         ws.column_dimensions[col].width = wd
     ws.freeze_panes = 'A2'
-    for r in records or []:
-        lat = lon = None
-        if r.raw_lat.strip() or r.raw_lon.strip():
-            lat, lon = _num_or_str(r.raw_lat), _num_or_str(r.raw_lon)
-        elif r.raw.strip() and r.lat is not None:
-            lat, lon = round(r.lat, 6), round(r.lon, 6)
-        elif r.raw.strip():
-            lat = r.raw  # 읽지 못한 좌표 원문은 위도 칸에 그대로 남김
-        ws.append([r.family or None, r.genus or None, r.epithet or None, r.author or None, r.count,
-                   r.label or None, r.locality or None, lat, lon])
+    for row in template_rows(records or []):
+        ws.append(row)
     h = wb.create_sheet(tr('작성 방법'))
     h.append([tr('열'), tr('내용'), tr('예시')])
     for c in h[1]:
@@ -216,6 +341,9 @@ def _num_or_str(v):
 KEYS = {
     'family': ['family', '과', '과명', 'fam.'],
     'genus': ['genus', '속', '속명', 'gen.'],
+    'subgenus': ['subgenus', 'subgen.', 'subgen', '아속', '아속명'],
+    'subspecies': ['subspecies', 'subsp.', 'subsp', 'ssp.', 'ssp', 'infraspecific epithet',
+                   'infraspecificepithet', '아종', '아종명'],
     'epithet': ['epithet', 'species epithet', 'specific epithet', 'specificepithet', '종소명', '소명'],
     'author': ['author', 'authors', 'authority', 'scientificnameauthorship', 'author year', '명명자',
                '저자', '기재자'],
@@ -250,7 +378,8 @@ def detect_columns(headers):
                 used.add(orig)
                 break
     # 2) 부분 일치 (구체적인 항목 먼저)
-    for key in ('count', 'epithet', 'author', 'family', 'genus', 'lat', 'lon', 'coord', 'label', 'locality', 'species'):
+    for key in ('count', 'subspecies', 'subgenus', 'epithet', 'author', 'family', 'genus', 'lat', 'lon', 'coord',
+                'label', 'locality', 'species'):
         if found[key]:
             continue
         for h, orig in zip(hs, headers):
@@ -322,16 +451,19 @@ def build_records(rows, mapping):
     for row in rows:
         g = lambda k: str(row.get(mapping.get(k) or '', '') or '').strip()
         genus, epithet, author, full = g('genus'), g('epithet'), g('author'), g('species')
+        subgenus, subspecies = g('subgenus'), g('subspecies')
         if full:
-            sg, se, sa = split_name(full)
             if genus and not full.startswith(genus):
-                # 종 칸에 종소명만 들어 있는 경우 (속 칸이 따로 있음)
-                epithet = epithet or full
+                # 종 칸에 종소명만(또는 '종소명 아종') 들어 있는 경우 (속 칸이 따로 있음)
+                n = parse_name(f'{genus} {full}')
             else:
-                genus = genus or sg
-                epithet = epithet or se
-                author = author or sa
-        r = Record().set_names(g('family'), genus, epithet, author)
+                n = parse_name(full)
+                genus = genus or n['genus']
+            epithet = epithet or n['epithet']
+            author = author or n['author']
+            subgenus = subgenus or n['subgenus']
+            subspecies = subspecies or n['subspecies']
+        r = Record().set_names(g('family'), genus, epithet, author, subgenus, subspecies)
         r.label = g('label') if mapping.get('label') else ''
         cnt = row.get(mapping['count']) if mapping.get('count') else None
         r.count = parse_count(cnt) if str(cnt or '').strip() else count_from_label(r.label)
@@ -467,21 +599,32 @@ def load_project(path):
     with open(path, encoding='utf-8') as fp:
         d = json.load(fp)
     fields = set(Record.__dataclass_fields__)
-    recs = [Record(**{k: v for k, v in r.items() if k in fields}).fill_names_from_species()
-            for r in d.get('records', [])]
+    recs, renamed = [], {}
+    for raw in d.get('records', []):
+        r = Record(**{k: v for k, v in raw.items() if k in fields})
+        old = r.species
+        r.fill_names_from_species()
+        if old and old != r.species:
+            renamed.setdefault(old, r.species)   # 예전 '(아속) 종' 키 → 새 키
+        recs.append(r)
+    styles = d.get('styles', {})
+    for old, new in renamed.items():
+        if old in styles and new not in styles:
+            styles[new] = styles.pop(old)
     for r in recs:  # 상태 문구를 현재 언어로 다시 만든다
         if r.raw or r.raw_lat or r.raw_lon or r.label:
             r.reparse()
-    return recs, d.get('styles', {}), d.get('settings', {})
+    return recs, styles, d.get('settings', {})
 
 
 def export_points_csv(path, records):
     with open(path, 'w', encoding='utf-8-sig', newline='') as fp:
         w = csv.writer(fp)
-        w.writerow(['family', 'genus', 'species', 'author', 'count', 'locality', 'original_coordinates', 'lat_dd',
-                    'lon_dd', 'lat_dms', 'lon_dms', 'status'])
+        w.writerow(['family', 'genus', 'subgenus', 'species', 'subspecies', 'author', 'count', 'locality',
+                    'original_coordinates', 'lat_dd', 'lon_dd', 'lat_dms', 'lon_dms', 'status'])
         for r in records:
-            w.writerow([r.family, r.genus, r.epithet, r.author, r.count, r.locality, r.coord_text,
+            w.writerow([r.family, r.genus, r.subgenus, r.epithet, r.subspecies, r.author, r.count, r.locality,
+                        r.coord_text,
                         '' if r.lat is None else f'{r.lat:.6f}',
                         '' if r.lon is None else f'{r.lon:.6f}',
                         '' if r.lat is None else to_dms(r.lat, 'lat'),

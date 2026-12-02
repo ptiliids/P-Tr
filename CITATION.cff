@@ -8,8 +8,8 @@ authors:
     given-names: Taeyoung
     email: ptiliids@gmail.com
     orcid: "https://orcid.org/0000-0001-8560-752X"
-version: "1.0.0"
-date-released: "2026-12-01"
+version: "1.1.0"
+date-released: "2026-12-02"
 license: MIT
 repository-code: "https://github.com/ptiliids/P-Tr"
 url: "https://github.com/ptiliids/P-Tr"
